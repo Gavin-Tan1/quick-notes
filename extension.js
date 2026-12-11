@@ -25,6 +25,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const SAVE_DELAY_MS = 1000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // Refuse to load files larger than this.
 
 const QuickNotesIndicator = GObject.registerClass(
 class QuickNotesIndicator extends PanelMenu.Button {
@@ -37,6 +38,9 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._focusId = 0;
         this._fileChangedId = 0;
         this._loading = false;
+        this._blocked = false;
+        this._destroyed = false;
+        this._loadCancellable = null;
 
         const gicon = Gio.icon_new_for_string(
             GLib.build_filenamev([extension.path, 'icons', 'paper-symbolic.svg']));
@@ -207,17 +211,74 @@ class QuickNotesIndicator extends PanelMenu.Button {
         const parent = file.get_parent();
         this._pathLabel.text = parent ? parent.get_path() : path;
 
-        this._ensureFile(file);
+        // Start from a clean, editable box and grab focus right away. The
+        // contents load asynchronously, so a slow or stalled file cannot
+        // freeze the shell while the popup opens.
+        this._blocked = false;
+        this._entry.clutter_text.set_editable(true);
+        this._loading = true;
+        this._entry.set_text('');
+        this._loading = false;
+        this._status.text = '';
+        this._grabEntryFocus();
 
-        let text = '';
-        try {
-            const [ok, bytes] = file.load_contents(null);
-            if (ok)
-                text = new TextDecoder().decode(bytes);
-        } catch (e) {
-            text = '';
-            logError(e, 'QuickNotes: failed to read notes file');
-        }
+        this._loadFile(file);
+    }
+
+    _loadFile(file) {
+        if (this._loadCancellable)
+            this._loadCancellable.cancel();
+        this._loadCancellable = new Gio.Cancellable();
+        const cancellable = this._loadCancellable;
+
+        file.query_info_async(
+            Gio.FILE_ATTRIBUTE_STANDARD_SIZE,
+            Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT,
+            cancellable,
+            (source, res) => {
+                if (this._destroyed || cancellable.is_cancelled())
+                    return;
+
+                let info;
+                try {
+                    info = source.query_info_finish(res);
+                } catch (_e) {
+                    // No file yet; it is created on first save. Start empty.
+                    this._applyLoadedText('');
+                    return;
+                }
+
+                if (info.get_size() > MAX_FILE_BYTES) {
+                    // Do not load or allow edits: saving would replace the
+                    // large file with whatever is in the box.
+                    this._blocked = true;
+                    this._entry.clutter_text.set_editable(false);
+                    this._status.text =
+                        _('File is larger than 5 MB; open it in a text editor instead.');
+                    return;
+                }
+
+                file.load_contents_async(cancellable, (src, result) => {
+                    if (this._destroyed || cancellable.is_cancelled())
+                        return;
+
+                    let text = '';
+                    try {
+                        const [ok, contents] = src.load_contents_finish(result);
+                        if (ok)
+                            text = new TextDecoder().decode(contents);
+                    } catch (e) {
+                        logError(e, 'QuickNotes: failed to read notes file');
+                    }
+                    this._applyLoadedText(text);
+                });
+            });
+    }
+
+    _applyLoadedText(text) {
+        if (this._destroyed)
+            return;
 
         this._loading = true;
         this._entry.set_text(text);
@@ -226,22 +287,6 @@ class QuickNotesIndicator extends PanelMenu.Button {
         // Put the cursor at the end so typing continues where it left off.
         const length = this._entry.get_text().length;
         this._entry.clutter_text.set_selection(length, length);
-
-        this._status.text = '';
-        this._grabEntryFocus();
-    }
-
-    _ensureFile(file) {
-        try {
-            if (file.query_exists(null))
-                return;
-            const parent = file.get_parent();
-            if (parent && !parent.query_exists(null))
-                parent.make_directory_with_parents(null);
-            file.create(Gio.FileCreateFlags.NONE, null).close(null);
-        } catch (e) {
-            logError(e, 'QuickNotes: failed to create notes file');
-        }
     }
 
     _grabEntryFocus() {
@@ -262,12 +307,16 @@ class QuickNotesIndicator extends PanelMenu.Button {
             GLib.source_remove(this._focusId);
             this._focusId = 0;
         }
+        if (this._loadCancellable) {
+            this._loadCancellable.cancel();
+            this._loadCancellable = null;
+        }
         this._cancelPendingSave();
         this._saveNow();
     }
 
     _scheduleSave() {
-        if (this._loading)
+        if (this._loading || this._blocked)
             return;
 
         this._cancelPendingSave();
@@ -286,32 +335,44 @@ class QuickNotesIndicator extends PanelMenu.Button {
     }
 
     _saveNow() {
+        if (this._blocked)
+            return;
+
         const path = this._settings.get_string('notes-file');
         if (!path)
             return;
 
         const file = Gio.File.new_for_path(path);
         const text = this._entry.get_text() ?? '';
+        const bytes = new GLib.Bytes(new TextEncoder().encode(text));
 
-        try {
-            const parent = file.get_parent();
-            if (parent && !parent.query_exists(null))
-                parent.make_directory_with_parents(null);
-
-            file.replace_contents(
-                new TextEncoder().encode(text),
-                null,
-                false,
-                Gio.FileCreateFlags.NONE,
-                null);
-            this._status.text = _('Saved');
-        } catch (e) {
-            this._status.text = _('Could not save');
-            logError(e, 'QuickNotes: failed to save notes file');
-        }
+        // Async, so a slow disk does not block the shell. make_backup is
+        // true, so a mistaken overwrite leaves a "~" copy of the old file.
+        file.replace_contents_bytes_async(
+            bytes,
+            null,
+            true,
+            Gio.FileCreateFlags.NONE,
+            null,
+            (source, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    source.replace_contents_finish(res);
+                    this._status.text = _('Saved');
+                } catch (e) {
+                    this._status.text = _('Could not save');
+                    logError(e, 'QuickNotes: failed to save notes file');
+                }
+            });
     }
 
     destroy() {
+        this._destroyed = true;
+        if (this._loadCancellable) {
+            this._loadCancellable.cancel();
+            this._loadCancellable = null;
+        }
         if (this._focusId) {
             GLib.source_remove(this._focusId);
             this._focusId = 0;
