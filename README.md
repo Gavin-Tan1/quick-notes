@@ -1,14 +1,10 @@
-# Quick Notes
-
-A GNOME Shell extension that puts a small notepad in the top panel. Click the paper icon, type a note, and it saves to a text or Markdown file you pick.
-
-## What it does
+## Quick Notes
 
 The extension adds its own button to the top panel, next to your other extension icons. One click opens a notepad showing the current contents of your chosen file. You edit the text in place and it writes back to the file. There is no separate "add a note" box; the popup is a small editor bound to one file.
 
-Edits save on their own about a second after you stop typing, and again when you close the popup. There is also a save button if you want to write immediately. Each time you open the popup it reloads the file from disk, so you see changes you made elsewhere.
+Edits save on their own about a second after you stop typing, and again when you close the popup. Theres also a save button if you want to write immediately. Each time you open the popup it reloads the file from disk, so you see changes you made elsewhere.
 
-The file you pick is remembered across logout and reboot. Until you pick one, the popup shows a short message and a button that opens the settings.
+The file you pick is remembered across logout and reboot.
 
 ## Requirements
 
@@ -50,7 +46,7 @@ gnome-extensions prefs quick-notes@local
 
 In settings you can pick an existing file or create a new one. New files default to a `.md` name, but any file works, including `.txt`. You can also set a keyboard shortcut that opens and closes the notepad. Leave the shortcut empty to turn it off.
 
-## How saving works
+## Saving
 
 Notes are written straight to the file you chose. The extension replaces the file's contents with whatever is in the editor, so the file always matches what the popup shows. If the file's folder does not exist yet, it is created on the first save. If the file itself does not exist, it is created the first time you type.
 
