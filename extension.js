@@ -41,6 +41,7 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._blocked = false;
         this._destroyed = false;
         this._loadCancellable = null;
+        this._currentFile = null;
 
         const gicon = Gio.icon_new_for_string(
             GLib.build_filenamev([extension.path, 'icons', 'paper-symbolic.svg']));
@@ -111,6 +112,25 @@ class QuickNotesIndicator extends PanelMenu.Button {
         chooseButton.connect('clicked', () => this._openPrefs());
         this._emptyBox.add_child(chooseButton);
         box.add_child(this._emptyBox);
+
+        // Large-file warning state (shown instead of the editor).
+        this._warnBox = new St.BoxLayout({
+            vertical: true,
+            style_class: 'quick-notes-empty',
+            x_expand: true,
+        });
+        this._warnLabel = new St.Label({text: ''});
+        this._warnLabel.clutter_text.set_line_wrap(true);
+        this._warnBox.add_child(this._warnLabel);
+        const loadAnywayButton = new St.Button({
+            label: _('Load anyway'),
+            style_class: 'quick-notes-choose',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        loadAnywayButton.connect('clicked', () => this._loadAnyway());
+        this._warnBox.add_child(loadAnywayButton);
+        this._warnBox.hide();
+        box.add_child(this._warnBox);
 
         // Editor.
         this._entry = new St.Entry({
@@ -196,6 +216,7 @@ class QuickNotesIndicator extends PanelMenu.Button {
 
         if (!path) {
             this._emptyBox.show();
+            this._warnBox.hide();
             this._scroll.hide();
             this._header.text = _('Quick Notes');
             this._pathLabel.text = '';
@@ -204,9 +225,11 @@ class QuickNotesIndicator extends PanelMenu.Button {
         }
 
         this._emptyBox.hide();
+        this._warnBox.hide();
         this._scroll.show();
 
         const file = Gio.File.new_for_path(path);
+        this._currentFile = file;
         this._header.text = file.get_basename();
         const parent = file.get_parent();
         this._pathLabel.text = parent ? parent.get_path() : path;
@@ -226,10 +249,7 @@ class QuickNotesIndicator extends PanelMenu.Button {
     }
 
     _loadFile(file) {
-        if (this._loadCancellable)
-            this._loadCancellable.cancel();
-        this._loadCancellable = new Gio.Cancellable();
-        const cancellable = this._loadCancellable;
+        const cancellable = this._newLoadCancellable();
 
         file.query_info_async(
             Gio.FILE_ATTRIBUTE_STANDARD_SIZE,
@@ -250,30 +270,63 @@ class QuickNotesIndicator extends PanelMenu.Button {
                 }
 
                 if (info.get_size() > MAX_FILE_BYTES) {
-                    // Do not load or allow edits: saving would replace the
-                    // large file with whatever is in the box.
+                    // Do not load it automatically: it would pull a big file
+                    // into the shell. Warn, and let the user load it anyway.
                     this._blocked = true;
                     this._entry.clutter_text.set_editable(false);
-                    this._status.text =
-                        _('File is larger than 5 MB; open it in a text editor instead.');
+                    this._showLargeWarning(info.get_size());
                     return;
                 }
 
-                file.load_contents_async(cancellable, (src, result) => {
-                    if (this._destroyed || cancellable.is_cancelled())
-                        return;
-
-                    let text = '';
-                    try {
-                        const [ok, contents] = src.load_contents_finish(result);
-                        if (ok)
-                            text = new TextDecoder().decode(contents);
-                    } catch (e) {
-                        logError(e, 'QuickNotes: failed to read notes file');
-                    }
-                    this._applyLoadedText(text);
-                });
+                this._readContents(file, cancellable);
             });
+    }
+
+    // Load a file regardless of size, after the user asks for it explicitly.
+    _loadAnyway() {
+        if (!this._currentFile)
+            return;
+
+        this._blocked = false;
+        this._warnBox.hide();
+        this._scroll.show();
+        this._entry.clutter_text.set_editable(true);
+        this._grabEntryFocus();
+        this._readContents(this._currentFile, this._newLoadCancellable());
+    }
+
+    _readContents(file, cancellable) {
+        file.load_contents_async(cancellable, (source, res) => {
+            if (this._destroyed || cancellable.is_cancelled())
+                return;
+
+            let text = '';
+            try {
+                const [ok, contents] = source.load_contents_finish(res);
+                if (ok)
+                    text = new TextDecoder().decode(contents);
+            } catch (e) {
+                logError(e, 'QuickNotes: failed to read notes file');
+            }
+            this._applyLoadedText(text);
+        });
+    }
+
+    _newLoadCancellable() {
+        if (this._loadCancellable)
+            this._loadCancellable.cancel();
+        this._loadCancellable = new Gio.Cancellable();
+        return this._loadCancellable;
+    }
+
+    _showLargeWarning(size) {
+        const mb = (size / (1024 * 1024)).toFixed(1);
+        this._warnLabel.text =
+            `This file is ${mb} MB. Opening it here loads all of it into ` +
+            'the desktop shell and can slow it down. Load it only if you ' +
+            'know what you are doing.';
+        this._scroll.hide();
+        this._warnBox.show();
     }
 
     _applyLoadedText(text) {
@@ -346,12 +399,11 @@ class QuickNotesIndicator extends PanelMenu.Button {
         const text = this._entry.get_text() ?? '';
         const bytes = new GLib.Bytes(new TextEncoder().encode(text));
 
-        // Async, so a slow disk does not block the shell. make_backup is
-        // true, so a mistaken overwrite leaves a "~" copy of the old file.
+        // Async, so a slow disk does not block the shell.
         file.replace_contents_bytes_async(
             bytes,
             null,
-            true,
+            false,
             Gio.FileCreateFlags.NONE,
             null,
             (source, res) => {

@@ -56,6 +56,10 @@ Notes are written straight to the file you chose. The extension replaces the fil
 
 Because the popup reloads from disk when it opens, editing the same file in another program is fine. The last save wins, so avoid editing it in two places at the same moment.
 
+## Large files
+
+Files are read and written without blocking the shell. A file over 5 MB is not opened automatically, because loading it pulls the whole thing into the desktop shell and can slow it down. Instead the popup shows a warning with a Load anyway button. If you know what you are doing, that button opens it and lets you edit it like any other file.
+
 ## Settings
 
 The extension stores two values with GSettings under `org.gnome.shell.extensions.quick-notes`:
