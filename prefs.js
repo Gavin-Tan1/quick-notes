@@ -8,6 +8,7 @@
 
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
+import Gio from 'gi://Gio';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
@@ -68,10 +69,13 @@ export default class QuickNotesPreferences extends ExtensionPreferences {
             dialog.save(window, null, (self, result) => {
                 try {
                     const file = self.save_finish(result);
-                    if (file)
-                        settings.set_string('notes-file', file.get_path());
+                    if (!file)
+                        return;
+                    if (!file.query_exists(null))
+                        file.create(Gio.FileCreateFlags.NONE, null).close(null);
+                    settings.set_string('notes-file', file.get_path());
                 } catch (_e) {
-                    // Dismissed.
+                    // Dismissed, or the file could not be created.
                 }
             });
         });

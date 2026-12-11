@@ -34,6 +34,7 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._extension = extension;
         this._settings = extension.getSettings();
         this._saveTimeoutId = 0;
+        this._focusId = 0;
         this._loading = false;
 
         const gicon = Gio.icon_new_for_string(
@@ -106,6 +107,8 @@ class QuickNotesIndicator extends PanelMenu.Button {
         const clutterText = this._entry.clutter_text;
         clutterText.set_single_line_mode(false);
         clutterText.set_activatable(false);
+        clutterText.set_editable(true);
+        clutterText.set_selectable(true);
         clutterText.set_line_wrap(true);
         clutterText.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
         clutterText.connect('text-changed', () => this._scheduleSave());
@@ -117,6 +120,8 @@ class QuickNotesIndicator extends PanelMenu.Button {
             style_class: 'quick-notes-scroll',
             x_expand: true,
             y_expand: true,
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
         });
         this._scroll.add_child(entryBox);
         box.add_child(this._scroll);
@@ -185,14 +190,16 @@ class QuickNotesIndicator extends PanelMenu.Button {
         const parent = file.get_parent();
         this._pathLabel.text = parent ? parent.get_path() : path;
 
+        this._ensureFile(file);
+
         let text = '';
         try {
             const [ok, bytes] = file.load_contents(null);
             if (ok)
                 text = new TextDecoder().decode(bytes);
-        } catch (_e) {
-            // File does not exist yet; it will be created on first save.
+        } catch (e) {
             text = '';
+            logError(e, 'QuickNotes: failed to read notes file');
         }
 
         this._loading = true;
@@ -200,10 +207,40 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._loading = false;
 
         this._status.text = '';
-        global.stage.set_key_focus(this._entry.clutter_text);
+        this._grabEntryFocus();
+    }
+
+    _ensureFile(file) {
+        try {
+            if (file.query_exists(null))
+                return;
+            const parent = file.get_parent();
+            if (parent && !parent.query_exists(null))
+                parent.make_directory_with_parents(null);
+            file.create(Gio.FileCreateFlags.NONE, null).close(null);
+        } catch (e) {
+            logError(e, 'QuickNotes: failed to create notes file');
+        }
+    }
+
+    _grabEntryFocus() {
+        if (this._focusId)
+            GLib.source_remove(this._focusId);
+
+        // Defer so the popup is mapped before we move key focus into it;
+        // grabbing too early silently fails and leaves the box untypable.
+        this._focusId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+            this._focusId = 0;
+            global.stage.set_key_focus(this._entry.clutter_text);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _onClose() {
+        if (this._focusId) {
+            GLib.source_remove(this._focusId);
+            this._focusId = 0;
+        }
         this._cancelPendingSave();
         this._saveNow();
     }
@@ -254,6 +291,10 @@ class QuickNotesIndicator extends PanelMenu.Button {
     }
 
     destroy() {
+        if (this._focusId) {
+            GLib.source_remove(this._focusId);
+            this._focusId = 0;
+        }
         this._cancelPendingSave();
         if (this._openStateId) {
             this.menu.disconnect(this._openStateId);
@@ -269,6 +310,13 @@ export default class QuickNotesExtension extends Extension {
 
         this._indicator = new QuickNotesIndicator(this);
         Main.panel.addToStatusArea(this.uuid, this._indicator, 0, 'right');
+
+        // Sit at the right end of the extension indicators, just left of the
+        // system quick-settings menu, so it lands to the right of Spotify.
+        const rightBox = Main.panel._rightBox;
+        const quickSettings = Main.panel.statusArea.quickSettings;
+        if (rightBox && quickSettings?.container && this._indicator.container)
+            rightBox.set_child_below_sibling(this._indicator.container, quickSettings.container);
 
         this._bindShortcut();
         this._shortcutChangedId = this._settings.connect('changed::toggle-shortcut', () => {
