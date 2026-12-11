@@ -1,0 +1,10 @@
+{
+  "uuid": "quick-notes@local",
+  "name": "Quick Notes",
+  "description": "A one-click notepad in the top panel. Jot quick notes that save straight to a plain-text or Markdown file you choose.",
+  "shell-version": ["45", "46", "47"],
+  "url": "https://github.com/Gavin-Tan1/quick-notes",
+  "settings-schema": "org.gnome.shell.extensions.quick-notes",
+  "gettext-domain": "quick-notes",
+  "version": 1
+}

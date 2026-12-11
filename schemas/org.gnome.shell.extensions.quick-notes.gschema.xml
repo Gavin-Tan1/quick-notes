@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.quick-notes"
+          path="/org/gnome/shell/extensions/quick-notes/">
+    <key name="notes-file" type="s">
+      <default>''</default>
+      <summary>Active notes file</summary>
+      <description>Absolute path of the file that notes are read from and saved to.</description>
+    </key>
+    <key name="toggle-shortcut" type="as">
+      <default>[]</default>
+      <summary>Toggle shortcut</summary>
+      <description>Global keybinding that opens or closes the Quick Notes popup.</description>
+    </key>
+  </schema>
+</schemalist>

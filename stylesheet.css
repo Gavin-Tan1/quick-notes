@@ -1,0 +1,65 @@
+.quick-notes-box {
+    spacing: 6px;
+    padding: 10px;
+    min-width: 340px;
+}
+
+.quick-notes-header {
+    font-weight: bold;
+    font-size: 1.05em;
+}
+
+.quick-notes-path {
+    font-size: 0.8em;
+    opacity: 0.6;
+    margin-bottom: 4px;
+}
+
+.quick-notes-scroll {
+    min-height: 220px;
+    max-height: 340px;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 8px;
+}
+
+.quick-notes-entry {
+    min-height: 210px;
+    padding: 8px;
+    font-family: monospace;
+}
+
+.quick-notes-footer {
+    spacing: 6px;
+    margin-top: 6px;
+}
+
+.quick-notes-status {
+    font-size: 0.85em;
+    opacity: 0.7;
+}
+
+.quick-notes-btn {
+    padding: 5px;
+    border-radius: 8px;
+}
+
+.quick-notes-btn:hover,
+.quick-notes-btn:focus {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
+.quick-notes-empty {
+    spacing: 12px;
+    padding: 24px 12px;
+}
+
+.quick-notes-choose {
+    padding: 8px 16px;
+    border-radius: 8px;
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.quick-notes-choose:hover,
+.quick-notes-choose:focus {
+    background-color: rgba(128, 128, 128, 0.35);
+}
