@@ -9,12 +9,18 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 export default class QuickNotesPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
+
+        // Default location for picking and creating notes files.
+        const documentsPath = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+            ?? GLib.get_home_dir();
+        const documentsDir = Gio.File.new_for_path(documentsPath);
 
         const page = new Adw.PreferencesPage({
             title: _('Quick Notes'),
@@ -45,7 +51,10 @@ export default class QuickNotesPreferences extends ExtensionPreferences {
             valign: Gtk.Align.CENTER,
         });
         chooseButton.connect('clicked', () => {
-            const dialog = new Gtk.FileDialog({title: _('Choose a notes file')});
+            const dialog = new Gtk.FileDialog({
+                title: _('Choose a notes file'),
+                initial_folder: documentsDir,
+            });
             dialog.open(window, null, (self, result) => {
                 try {
                     const file = self.open_finish(result);
@@ -64,6 +73,7 @@ export default class QuickNotesPreferences extends ExtensionPreferences {
         createButton.connect('clicked', () => {
             const dialog = new Gtk.FileDialog({
                 title: _('Create a notes file'),
+                initial_folder: documentsDir,
                 initial_name: 'notes.md',
             });
             dialog.save(window, null, (self, result) => {

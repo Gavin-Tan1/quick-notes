@@ -35,6 +35,7 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._settings = extension.getSettings();
         this._saveTimeoutId = 0;
         this._focusId = 0;
+        this._fileChangedId = 0;
         this._loading = false;
 
         const gicon = Gio.icon_new_for_string(
@@ -51,6 +52,15 @@ class QuickNotesIndicator extends PanelMenu.Button {
                 this._onOpen();
             else
                 this._onClose();
+        });
+
+        // When the file is picked or created in settings, jump straight to
+        // the notepad instead of making the user reopen it by hand.
+        this._fileChangedId = this._settings.connect('changed::notes-file', () => {
+            if (this.menu.isOpen)
+                this._onOpen();
+            else
+                this.menu.open();
         });
     }
 
@@ -102,6 +112,8 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._entry = new St.Entry({
             style_class: 'quick-notes-entry',
             x_expand: true,
+            y_expand: false,
+            y_align: Clutter.ActorAlign.START,
             can_focus: true,
         });
         const clutterText = this._entry.clutter_text;
@@ -113,7 +125,12 @@ class QuickNotesIndicator extends PanelMenu.Button {
         clutterText.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
         clutterText.connect('text-changed', () => this._scheduleSave());
 
-        const entryBox = new St.BoxLayout({vertical: true, x_expand: true});
+        const entryBox = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
+            y_align: Clutter.ActorAlign.START,
+        });
         entryBox.add_child(this._entry);
 
         this._scroll = new St.ScrollView({
@@ -206,6 +223,10 @@ class QuickNotesIndicator extends PanelMenu.Button {
         this._entry.set_text(text);
         this._loading = false;
 
+        // Put the cursor at the end so typing continues where it left off.
+        const length = this._entry.get_text().length;
+        this._entry.clutter_text.set_selection(length, length);
+
         this._status.text = '';
         this._grabEntryFocus();
     }
@@ -296,6 +317,10 @@ class QuickNotesIndicator extends PanelMenu.Button {
             this._focusId = 0;
         }
         this._cancelPendingSave();
+        if (this._fileChangedId) {
+            this._settings.disconnect(this._fileChangedId);
+            this._fileChangedId = 0;
+        }
         if (this._openStateId) {
             this.menu.disconnect(this._openStateId);
             this._openStateId = 0;
